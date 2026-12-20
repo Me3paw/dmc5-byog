@@ -1,0 +1,36 @@
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -725 +725 @@
+-      uint32_t minResourcesPerChunk = 4u;
++      uint32_t minResourcesPerChunk = 2u;
+@@ -727,20 +727,2 @@
+-      if (allocationInfo.properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
+-        if (allocationInfo.properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) {
+-          // For HVV allocations, it may be beneficial to ignore the chunk size
+-          // limit if the resource is large. HVV is usually slow to allocate
+-          // from and may be very limited in size, so we should avoid dedicated
+-          // allocations as well as fragmentation as much as possible.
+-          maxChunkSize = DxvkPageAllocator::MaxChunkSize / (env::is32BitHostPlatform() ? 4u : 1u);
+-          maxChunkSize = std::min(maxChunkSize, type.heap->properties.size / MinAllocationsPerHeap);
+-          maxChunkSize = std::max(maxChunkSize, selectedPool.maxChunkSize);
+-
+-          // Unlike on system memory heaps, we want to try and fit in multiple
+-          // allocations into one chunk because these tend to get discarded often.
+-          minResourcesPerChunk = std::clamp(uint32_t(maxChunkSize / size), 1u, 3u);
+-        } else {
+-          // System memory allocations tend to be more volatile, just be lenient
+-          // here and allow a single resource to fill an entire chunk. We will
+-          // generally keep multiple chunks of these types around anyway.
+-          minResourcesPerChunk = 1u;
+-        }
+-      }
++      if (allocationInfo.properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)
++        minResourcesPerChunk = 1u;
+@@ -1611,4 +1593 @@
+-    VkDeviceSize maxUnusedMemory = pool.maxChunkSize;
+-
+-    if (&pool == &type.mappedPool)
+-      maxUnusedMemory *= 4u;
++    VkDeviceSize maxUnusedMemory = std::min<VkDeviceSize>(pool.maxChunkSize, 16ull << 20);
+@@ -1853,0 +1833 @@
++    size = std::min<VkDeviceSize>(size, (mappable ? 16ull : 32ull) << 20);

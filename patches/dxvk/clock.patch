@@ -1,0 +1,17 @@
+--- a/src/d3d11/d3d11_swapchain.cpp
++++ b/src/d3d11/d3d11_swapchain.cpp
+@@ -294,6 +294,14 @@
+     if (m_latencyHud)
+       m_latencyHud->accumulateStats(latencyStats);
+ 
++    if (hr == S_OK) {
++      using Tick = void (WINAPI*)();
++      static Tick tick = []() -> Tick {
++        auto h = GetModuleHandleW(L"xinput1_3.dll");
++        return h ? reinterpret_cast<Tick>(GetProcAddress(h, "H25FrameEnd")) : nullptr;
++      }();
++      if (tick) tick();
++    }
+     return hr;
+   }
+ 

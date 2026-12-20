@@ -1,0 +1,244 @@
+--- a/version.h.in
++++ b/version.h.in
+@@ -1,3 +1,3 @@
+ #pragma once
+ 
+-#define DXVK_VERSION "@VCS_TAG@"
++#define DXVK_VERSION "v2.7.1-4-g2c50a56-hom25-offscreen"
+--- a/src/dxvk/dxvk_cmdlist.h
++++ b/src/dxvk/dxvk_cmdlist.h
+@@ -639,6 +639,10 @@
+             VkDeviceSize            offset,
+             VkDeviceSize            size,
+             VkIndexType             indexType) {
++      if (!m_vkd->vkCmdBindIndexBuffer2KHR) {
++        cmdBindIndexBuffer(buffer, offset, indexType);
++        return;
++      }
+       m_vkd->vkCmdBindIndexBuffer2KHR(getCmdBuffer(),
+         buffer, offset, size, indexType);
+     }
+--- a/src/dxvk/dxvk_compute.cpp
++++ b/src/dxvk/dxvk_compute.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "dxvk_compute.h"
+ #include "dxvk_device.h"
++#include "dxvk_legacy_stages.h"
+ #include "dxvk_graphics.h"
+ #include "dxvk_pipemanager.h"
+ 
+@@ -118,6 +119,9 @@
+     info.basePipelineIndex    = -1;
+ 
+     VkPipeline pipeline = VK_NULL_HANDLE;
++    LegacyStages legacy(vk);
++    if (!m_device->features().khrMaintenance5.maintenance5)
++      legacy.prepare(info);
+     VkResult vr = vk->vkCreateComputePipelines(vk->device(),
+           VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+ 
+--- a/src/dxvk/dxvk_device.cpp
++++ b/src/dxvk/dxvk_device.cpp
+@@ -1,4 +1,5 @@
+ #include "dxvk_device.h"
++#include "dxvk_legacy_stages.h"
+ #include "dxvk_instance.h"
+ #include "dxvk_latency_builtin.h"
+ #include "dxvk_latency_reflex.h"
+@@ -70,6 +71,16 @@
+       info.pNext = &formatList;
+     }
+ 
++    if (!m_features.khrMaintenance5.maintenance5) {
++      VkImage image = VK_NULL_HANDLE;
++      if (m_vkd->vkCreateImage(m_vkd->device(), &info, nullptr, &image) != VK_SUCCESS)
++        throw DxvkError("Failed to query linear image layout on Vulkan 1.3");
++      VkSubresourceLayout result = {};
++      m_vkd->vkGetImageSubresourceLayout(m_vkd->device(), image, &subresource, &result);
++      m_vkd->vkDestroyImage(m_vkd->device(), image, nullptr);
++      return result;
++    }
++
+     VkImageSubresource2KHR subresourceInfo = { VK_STRUCTURE_TYPE_IMAGE_SUBRESOURCE_2_KHR };
+     subresourceInfo.imageSubresource = subresource;
+ 
+@@ -92,7 +103,8 @@
+     // Without graphicsPipelineLibraryIndependentInterpolationDecoration, we
+     // cannot use this effectively in many games since no client API provides
+     // interpoation qualifiers in vertex shaders.
+-    return m_features.extGraphicsPipelineLibrary.graphicsPipelineLibrary
++    return m_features.khrMaintenance5.maintenance5
++        && m_features.extGraphicsPipelineLibrary.graphicsPipelineLibrary
+         && m_properties.extGraphicsPipelineLibrary.graphicsPipelineLibraryIndependentInterpolationDecoration
+         && m_options.enableGraphicsPipelineLibrary != Tristate::False;
+   }
+@@ -102,7 +114,8 @@
+     // Don't bother with this unless the device also supports shader module
+     // identifiers, since decoding and hashing the shaders is slow otherwise
+     // and likely provides no benefit over linking pipeline libraries.
+-    return m_features.vk13.pipelineCreationCacheControl
++    return m_features.khrMaintenance5.maintenance5
++        && m_features.vk13.pipelineCreationCacheControl
+         && m_features.extShaderModuleIdentifier.shaderModuleIdentifier
+         && m_options.enableGraphicsPipelineLibrary != Tristate::True;
+   }
+@@ -285,6 +298,9 @@
+ 
+     VkPipeline pipeline = VK_NULL_HANDLE;
+ 
++    LegacyStages legacy(m_vkd);
++    if (!m_features.khrMaintenance5.maintenance5)
++      legacy.prepare(pipelineInfo);
+     VkResult vr = m_vkd->vkCreateComputePipelines(m_vkd->device(),
+       VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+ 
+@@ -439,6 +455,9 @@
+ 
+     VkPipeline pipeline = VK_NULL_HANDLE;
+ 
++    LegacyStages legacy(m_vkd);
++    if (!m_features.khrMaintenance5.maintenance5)
++      legacy.prepare(pipelineInfo);
+     VkResult vr = m_vkd->vkCreateGraphicsPipelines(m_vkd->device(),
+       VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+ 
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -870,12 +870,12 @@
+       ENABLE_EXT(khrLoadStoreOpNone, false),
+ 
+       /* Maintenance features, relied on in various parts of the code */
+-      ENABLE_EXT_FEATURE(khrMaintenance5, maintenance5, true),
++      ENABLE_EXT_FEATURE(khrMaintenance5, maintenance5, false),
+       ENABLE_EXT_FEATURE(khrMaintenance6, maintenance6, false),
+       ENABLE_EXT_FEATURE(khrMaintenance7, maintenance7, false),
+ 
+       /* Dependency for graphics pipeline library */
+-      ENABLE_EXT(khrPipelineLibrary, true),
++      ENABLE_EXT(khrPipelineLibrary, false),
+ 
+       /* Present wait, used for frame pacing and statistics */
+       ENABLE_EXT_FEATURE(khrPresentId, presentId, false),
+--- a/src/dxvk/dxvk_graphics.cpp
++++ b/src/dxvk/dxvk_graphics.cpp
+@@ -3,6 +3,7 @@
+ #include "../util/util_time.h"
+ 
+ #include "dxvk_device.h"
++#include "dxvk_legacy_stages.h"
+ #include "dxvk_graphics.h"
+ #include "dxvk_pipemanager.h"
+ 
+@@ -1434,6 +1435,9 @@
+       info.pTessellationState = nullptr;
+     
+     VkPipeline pipeline = VK_NULL_HANDLE;
++    LegacyStages legacy(vk);
++    if (!m_device->features().khrMaintenance5.maintenance5)
++      legacy.prepare(info);
+     VkResult vr = vk->vkCreateGraphicsPipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+ 
+     if (vr != VK_SUCCESS) {
+--- a/src/dxvk/dxvk_legacy_stages.h
++++ b/src/dxvk/dxvk_legacy_stages.h
+@@ -0,0 +1,59 @@
++#pragma once
++#include "dxvk_device.h"
++#include <vector>
++
++namespace dxvk {
++  class LegacyStages {
++    Rc<vk::DeviceFn> api;
++    std::vector<VkShaderModule> owned;
++    std::vector<VkPipelineShaderStageCreateInfo> stages;
++
++    template<class Pipeline>
++    void convertFlags(Pipeline& info) {
++      auto flags = static_cast<const VkPipelineCreateFlags2CreateInfo*>(info.pNext);
++      if (!flags || flags->sType != VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO || (flags->flags >> 32))
++        throw DxvkError("Unexpected flags in Vulkan 1.3 pipeline");
++      info.flags |= VkPipelineCreateFlags(flags->flags);
++      info.pNext = flags->pNext;
++    }
++
++    void convertStage(VkPipelineShaderStageCreateInfo& stage) {
++      if (stage.module)
++        return;
++      auto create = static_cast<const VkShaderModuleCreateInfo*>(stage.pNext);
++      if (!create || create->sType != VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO)
++        throw DxvkError("Expected inline SPIR-V in Vulkan 1.3 pipeline");
++      VkShaderModule module = VK_NULL_HANDLE;
++      if (api->vkCreateShaderModule(api->device(), create, nullptr, &module) != VK_SUCCESS)
++        throw DxvkError("Cannot create Vulkan 1.3 shader module");
++      owned.push_back(module);
++      stage.module = module;
++      stage.pNext = nullptr;
++    }
++
++  public:
++    explicit LegacyStages(const Rc<vk::DeviceFn>& device) : api(device) {}
++    LegacyStages(const LegacyStages&) = delete;
++    LegacyStages& operator=(const LegacyStages&) = delete;
++
++    ~LegacyStages() {
++      for (auto module : owned)
++        api->vkDestroyShaderModule(api->device(), module, nullptr);
++    }
++
++    void prepare(VkGraphicsPipelineCreateInfo& info) {
++      convertFlags(info);
++      owned.reserve(info.stageCount);
++      stages.assign(info.pStages, info.pStages + info.stageCount);
++      for (auto& stage : stages)
++        convertStage(stage);
++      info.pStages = stages.data();
++    }
++
++    void prepare(VkComputePipelineCreateInfo& info) {
++      convertFlags(info);
++      owned.reserve(1);
++      convertStage(info.stage);
++    }
++  };
++}
+--- a/src/dxvk/dxvk_memory.cpp
++++ b/src/dxvk/dxvk_memory.cpp
+@@ -94,7 +94,7 @@
+         VkBufferUsageFlags2CreateInfoKHR flags = { VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO_KHR };
+         flags.usage = key.usage;
+ 
+-        VkBufferViewCreateInfo info = { VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, &flags };
++        VkBufferViewCreateInfo info = { VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, m_device->features().khrMaintenance5.maintenance5 ? &flags : nullptr };
+         info.buffer = m_buffer;
+         info.format = key.format;
+         info.offset = key.offset + baseOffset;
+--- a/src/dxvk/dxvk_shader.cpp
++++ b/src/dxvk/dxvk_shader.cpp
+@@ -1,4 +1,5 @@
+ #include "dxvk_device.h"
++#include "dxvk_legacy_stages.h"
+ #include "dxvk_pipemanager.h"
+ #include "dxvk_shader.h"
+ 
+@@ -1708,6 +1709,9 @@
+     info.basePipelineIndex = -1;
+ 
+     VkPipeline pipeline = VK_NULL_HANDLE;
++    LegacyStages legacy(vk);
++    if (!m_device->features().khrMaintenance5.maintenance5)
++      legacy.prepare(info);
+     VkResult vr = vk->vkCreateComputePipelines(vk->device(), VK_NULL_HANDLE, 1, &info, nullptr, &pipeline);
+ 
+     if (vr && vr != VK_PIPELINE_COMPILE_REQUIRED_EXT)
+--- a/src/wsi/win32/wsi_platform_win32.cpp
++++ b/src/wsi/win32/wsi_platform_win32.cpp
+@@ -5,7 +5,7 @@
+ namespace dxvk::wsi {
+ 
+   std::vector<const char *> Win32WsiDriver::getInstanceExtensions() {
+-    return { VK_KHR_WIN32_SURFACE_EXTENSION_NAME };
++    return {};
+   }
+ 
+   static bool createWin32WsiDriver(WsiDriver **driver) {
