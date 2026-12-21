@@ -1,5 +1,8 @@
 # DMC5 BYOG for Android
 
+> [!NOTE]
+> fully AI work. pls point your own AI at the repo for bugs or problem cause I dont know shit either xD
+
 > [!WARNING]
 > **Steam compatibility is unverified.** Development and testing used a modified PC build of Devil May Cry 5. An unmodified Steam installation is unlikely to work out of the box. Passing `./byog check` does not guarantee the game will launch.
 >
