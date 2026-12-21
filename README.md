@@ -1,5 +1,10 @@
 # DMC5 BYOG for Android
 
+> [!WARNING]
+> **Steam compatibility is unverified.** Development and testing used a modified PC build of Devil May Cry 5. An unmodified Steam installation is unlikely to work out of the box. Passing `./byog check` does not guarantee the game will launch.
+>
+> Use a legitimate copy you own. This repository provides no game files, cracks or DRM bypass tools. Please do not request or share them in issues or discussions.
+
 Build a local Android launcher for your own compatible Windows installation of Devil May Cry 5. The pipeline compiles the launcher and translation components, prepares smaller game archives, signs an APK and transfers the runtime and content over ADB. The repository contains source, patches, configuration and build metadata. Bring your own game and driver.
 
 **Strong recommendation for anyone using a different phone** — point an AI coding agent at this repo and have it read [for_agent.md](for_agent.md) first. OEM game boosters can assign different CPU limits by app package. Your CPU features, GPU, firmware and compatible Turnip build can differ even between phones with similar names. On one Redmi, changing the package alone moved a short run from 23.65 to 32.58 displayed FPS. This repo uses its own package ID, so expect different results even on that Redmi.
@@ -23,7 +28,7 @@ This is a compatibility layer. Wine 11 runs the Windows environment. FEX transla
 
 ## Bring your own files
 
-- A locally playable PC installation with `DevilMayCry5.exe`, `amd_ags_x64.dll`, `steam_api64.dll` and the nine matching base and patch archives. Keep the numbered subdirectories for any matching DLC. An existing `steam_emu.ini` is copied unchanged if present. The pipeline supplies no game, account, save, store client or authentication workaround. Store-dependent builds may fail.
+- A locally playable PC installation with `DevilMayCry5.exe`, `amd_ags_x64.dll`, `steam_api64.dll` and the nine matching base and patch archives. Use the original DLLs from your licensed installation. The build checks that both DLLs are present and nonempty, but it cannot confirm their origin. Keep the numbered subdirectories for any matching DLC. The pipeline supplies its own graphics defaults and skips local PC configuration files. It includes no Steam client or account services.
 - The supported executable has SHA-256 `1ba17bb03b4666be03e42fe04f214bea23898765a2d37934da73b045320ac6d5`. Similar filenames are insufficient. The clock code and translation map depend on this exact build. Run `check` before downloading dependencies.
 - For the reference GPU, get [DiskDVD's Turnip A8XX-Y v3.2](https://github.com/DiskDVD/TurniptoolsA8XX/releases/tag/tu_A8XX-Y3.2). Supply `AXXX-Y3.2.zip` with `libvulkan_freedreno.so` at its root or the extracted library. The build verifies the library's [pinned digest](scripts/deps.py).
 

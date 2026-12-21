@@ -19,8 +19,6 @@ from profile_data import EXE, generate
 def check(game):
     verify(game / "DevilMayCry5.exe", EXE)
     inputs = ["DevilMayCry5.exe", "amd_ags_x64.dll", "steam_api64.dll"]
-    if (game / "steam_emu.ini").is_file():
-        inputs.append("steam_emu.ini")
     for name in inputs:
         p = game / name
         require(p.resolve().parent == game and p.is_file() and p.stat().st_size > 0, f"Missing or external file: {name}")
